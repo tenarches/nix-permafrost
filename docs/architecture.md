@@ -172,6 +172,15 @@ machines needed different hostnames because they share the same `microbr` bridge
 One guest, one address. `cloud-hypervisor` does not support user-mode SLIRP, which is why
 `sudo` is required — the host must create and configure the tap device.
 
+The runner creates the tap before launch with microvm.nix's `tap-up`, owned by the
+unprivileged `microvm` user, and attaches it to `microbr`. cloud-hypervisor then runs as
+`microvm` (primary group `microvm`, supplementary `kvm`) under `setpriv` with no
+capabilities and `no_new_privs`. The virtiofsd sockets and the runtime directory belong to
+group `microvm`; `launch/`, which holds the tailnet key and the dsh secret, stays root-only.
+The launcher and the virtiofsd backends keep root. With `permafrost.gui = true` the VMM
+keeps root as well, because crosvm needs the launching user's Wayland socket. The host
+must declare the `microvm` user; the runner stops with an error when it is missing.
+
 ```mermaid
 graph TB
     INET["Internet"]

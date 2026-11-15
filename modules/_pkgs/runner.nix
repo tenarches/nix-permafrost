@@ -1,9 +1,13 @@
 # The JIT launcher: `nix run .#permafrost [run|start|stop|status]`.
 #
 # Everything the guest needs on the host is created at launch and reclaimed when
-# the unit stops — the bridge, the NAT rules, one virtiofsd per share, the ssh
-# keys harvested from the launching user's agent, and the ephemeral disk images.
-# Nothing is left behind on a clean exit, a crash, or a SIGKILL.
+# the unit stops — the bridge, the NAT rules, the tap, one virtiofsd per share,
+# the ssh keys harvested from the launching user's agent, and the ephemeral disk
+# images. Nothing is left behind on a clean exit, a crash, or a SIGKILL.
+#
+# The launcher and the virtiofsd backends run as root. cloud-hypervisor runs as
+# the unprivileged `microvm` user with no capabilities and no_new_privs, except
+# with permafrost.gui on (see vmmExec).
 {
   pkgs,
   nixos,
@@ -58,6 +62,32 @@ let
   # Host-side home for this guest's ephemeral disk images. Must match stateDir in
   # modules/guest/base.nix, which keys it on the guest's name.
   stateDir = "/var/lib/permafrost/${identity.name}";
+
+  inherit (nixos.config.microvm) declaredRunner;
+
+  # The unprivileged account cloud-hypervisor runs as. The host provides it:
+  # group `microvm`, which owns the sockets below, plus supplementary `kvm`
+  # for /dev/kvm. microvm.nix's tap-up creates the tap owned by the same name.
+  vmmUser = "microvm";
+
+  # Every socket cloud-hypervisor connects to. The VMM opens them after its
+  # privileges are dropped, so each one is handed to the vmmUser group.
+  shareSockets = [
+    "$SOCKET_DIR/ro-store.sock"
+    "$SOCKET_DIR/ssh.sock"
+    "$SOCKET_DIR/launch.sock"
+  ]
+  ++ lib.optional ws.enable wsSocket
+  ++ map (s: "$SOCKET_DIR/${shareLib.tag s}.sock") shares;
+
+  # With graphics on, microvm.nix's preStart starts crosvm against the
+  # launching user's Wayland socket in their 0700 /run/user/<uid>, which only
+  # root can reach, so the VMM keeps root on that path.
+  vmmExec =
+    if cfg.gui then
+      "${declaredRunner}/bin/microvm-run"
+    else
+      "${pkgs.util-linux}/bin/setpriv --reuid=${vmmUser} --regid=${vmmUser} --init-groups --no-new-privs --inh-caps=-all --bounding-set=-all -- ${declaredRunner}/bin/microvm-run";
 in
 
 pkgs.writeShellScriptBin identity.name ''
@@ -92,6 +122,8 @@ pkgs.writeShellScriptBin identity.name ''
       echo "  For a headless host, set permafrost.gui = false in modules/guest/identity.nix." >&2
       exit 1
     fi
+    echo "Warning: permafrost.gui is on, so cloud-hypervisor runs as root, not as microvm." >&2
+    echo "  crosvm needs the Wayland socket in the launching user's /run/user/<uid>." >&2
   ''}
 
   # 2. Lifecycle & Path Configuration
@@ -355,6 +387,13 @@ pkgs.writeShellScriptBin identity.name ''
       exit 0
       ;;
     run|start)
+      if ! getent passwd ${vmmUser} >/dev/null; then
+        echo "Error: the host has no '${vmmUser}' user, which cloud-hypervisor runs as." >&2
+        echo "  Declare a system user '${vmmUser}' with primary group '${vmmUser}' and" >&2
+        echo "  supplementary group 'kvm' in the host's NixOS configuration." >&2
+        exit 1
+      fi
+
       # Take the lock before the is-active check, otherwise two concurrent
       # launches can both pass the check and then race the preStart wipe of
       # the disk images. The fd is held for the life of the script.
@@ -368,6 +407,8 @@ pkgs.writeShellScriptBin identity.name ''
         echo "Error: $UNIT_NAME is already running."
         exit 1
       fi
+      # microvm-run creates and wipes the disk images here as the VMM user.
+      ${pkgs.coreutils}/bin/chown ${vmmUser}:${vmmUser} "$STATE_DIR"
 
       # Always created, even when minting does not happen: the share is
       # declared unconditionally in the guest, so the directory behind it has
@@ -412,17 +453,12 @@ pkgs.writeShellScriptBin identity.name ''
   # and never on SIGKILL or host power loss. It is an ExecStopPost property on
   # the unit instead (see RUN_ARGS), which systemd runs whenever the unit stops.
 
-  # Background TAP attachment
-  (
-    for i in {1..100}; do
-      if ip link show "$TAP_ID" >/dev/null 2>&1; then
-        ip link set "$TAP_ID" master "$BRIDGE"
-        ip link set "$TAP_ID" up
-        break
-      fi
-      sleep 0.1
-    done
-  ) &
+  # The tap is created before launch, owned by the VMM user, so cloud-hypervisor
+  # opens it without CAP_NET_ADMIN. microvm.nix's tap-up sets the flags the
+  # hypervisor expects (vnet_hdr, multi_queue) and brings the link up; the unit
+  # deletes the tap with tap-down when it stops.
+  ${declaredRunner}/bin/tap-up
+  ip link set "$TAP_ID" master "$BRIDGE"
 
   # 4. Process Launch Wrapper
   # We wrap everything in a systemd-run service to ensure RuntimeDirectory cleanup works
@@ -450,7 +486,15 @@ pkgs.writeShellScriptBin identity.name ''
       s: ''while [ ! -S "$SOCKET_DIR/${shareLib.tag s}.sock" ]; do ${pkgs.coreutils}/bin/sleep 0.1; done''
     ) shares}
 
-    # Final VM Launch.
+    # Hand the sockets and the runtime directory to the VMM group. The
+    # hypervisor creates its API and vsock sockets in the runtime directory.
+    # launch/ stays 0700 root, so the VMM cannot read the secrets in it.
+    ${pkgs.coreutils}/bin/chgrp ${vmmUser} ${lib.concatMapStringsSep " " (s: ''"${s}"'') shareSockets}
+    ${pkgs.coreutils}/bin/chmod 0660 ${lib.concatMapStringsSep " " (s: ''"${s}"'') shareSockets}
+    ${pkgs.coreutils}/bin/chgrp ${vmmUser} "$SOCKET_DIR"
+    ${pkgs.coreutils}/bin/chmod 0770 "$SOCKET_DIR"
+
+    # Final VM Launch, as the VMM user unless graphics are on (see vmmExec).
     #
     # No socket flags here: microvm.nix bakes them into microvm-run and that
     # script never forwards "$@" — it sets `runtime_args=` and leaves it
@@ -458,7 +502,7 @@ pkgs.writeShellScriptBin identity.name ''
     # relative (`--api-socket permafrost.sock`, `--vsock ...socket=notify.vsock`),
     # which is why the unit sets WorkingDirectory below. Without it they
     # resolved against / and littered the host filesystem root.
-    ${nixos.config.microvm.declaredRunner}/bin/microvm-run
+    ${vmmExec}
   '
 
   RUN_ARGS=(
@@ -500,6 +544,22 @@ pkgs.writeShellScriptBin identity.name ''
     # the next boot, so a host power loss leaves at most one stale image set,
     # reclaimed on the next launch or by `nix run .#gc`.
     --property="ExecStopPost=${pkgs.coreutils}/bin/rm -rf $STATE_DIR"
+    --property="ExecStopPost=-${declaredRunner}/bin/tap-down"
+    # Confinement for every process of the unit. The virtiofsd backends keep
+    # root, so the options that would break them stay off: ProtectHome (the
+    # home shares), PrivateDevices (/dev/kvm, /dev/net/tun), RestrictNamespaces
+    # (virtiofsd --sandbox namespace), and any option that sets a device
+    # allow-list. RestrictSUIDSGID also stops a guest from creating setuid
+    # files on the host through a share.
+    --property="NoNewPrivileges=yes"
+    --property="PrivateTmp=yes"
+    --property="ProtectSystem=full"
+    --property="ProtectKernelModules=yes"
+    --property="ProtectKernelLogs=yes"
+    --property="ProtectControlGroups=yes"
+    --property="RestrictSUIDSGID=yes"
+    --property="LockPersonality=yes"
+    --property="RestrictRealtime=yes"
     # Ask the guest to shut down instead of cutting its power. microvm.nix
     # ships this client: it PUTs vm.power-button on the hypervisor API socket
     # and then waits on $MAINPID, which systemd sets for ExecStop. The guest
@@ -509,7 +569,7 @@ pkgs.writeShellScriptBin identity.name ''
     # Bounded rather than left at systemd's 90s default: if the guest ignores
     # the button, the normal SIGTERM/SIGKILL escalation still ends it, and
     # there is no reason to wait a minute and a half to find that out.
-    --property="ExecStop=${nixos.config.microvm.declaredRunner}/bin/microvm-shutdown"
+    --property="ExecStop=${declaredRunner}/bin/microvm-shutdown"
     --property="TimeoutStopSec=45s"
   )
 

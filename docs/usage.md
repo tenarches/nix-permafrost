@@ -1,6 +1,6 @@
 # Using Project Permafrost Sandboxes
 
-Permafrost is designed for high-capability, declarative agent execution. Because we enforce a strict KVM boundary using `cloud-hypervisor` and rely on high-performance `virtiofs` and `tap` networking, executing the sandbox requires root privileges to configure the host-side network interfaces.
+Permafrost is designed for high-capability, declarative agent execution. Because we enforce a strict KVM boundary using `cloud-hypervisor` and rely on high-performance `virtiofs` and `tap` networking, executing the sandbox requires root privileges to configure the host-side network interfaces. The launcher keeps root for that setup; cloud-hypervisor itself runs as the unprivileged `microvm` user, which the host must declare (see [Network Architecture](architecture.md#network-architecture)).
 
 ## Harness Inventory
 
