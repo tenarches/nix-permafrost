@@ -7,7 +7,10 @@ This document serves as a densely packed technical reference for the underlying 
 We specifically target `cloud-hypervisor` (Rust-based) over QEMU to minimize the virtualization attack surface while retaining critical features like `virtiofs`.
 
 ### Networking
-Unlike user-mode SLIRP networking (which `cloud-hypervisor` does not support), Permafrost uses `tap` interfaces. This is why `sudo` is required to launch the guest: the host must create and configure the `tap` device (`microvm-pf`, from `permafrost.identity.tapId = "pf"`) to route traffic to the external `wlp4s0` interface via the `microbr` bridge. The `microvm-` prefix is not cosmetic — the host's bridge network matches `matchConfig.Name = "microvm*"`, and a tap named anything else is created but never attached to `microbr`.
+Unlike user-mode SLIRP networking (which `cloud-hypervisor` does not support), Permafrost uses `tap` interfaces. This is why `sudo` is required to launch the guest: the host must create and configure the `tap` device (`microvm-pf`, from `permafrost.identity.tapId = "pf"`) to route traffic to the external interface via the `microbr` bridge. The runner creates the tap with microvm.nix's `tap-up`, owned by the `microvm` user so cloud-hypervisor opens it without `CAP_NET_ADMIN`, attaches it to `microbr`, and deletes it with `tap-down` when the unit stops. The `microvm-` prefix is not cosmetic — a fleet host's bridge network matches `matchConfig.Name = "microvm*"`, and a tap named anything else is created but never attached to `microbr`.
+
+### Privileges
+The runner keeps root for the bridge, NAT, the tap and the virtiofsd backends. cloud-hypervisor runs as `microvm` (primary group `microvm`, supplementary `kvm` for `/dev/kvm`) under `setpriv --no-new-privs` with an empty capability bounding set. The transient unit adds `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=full`, `ProtectKernelModules`, `ProtectKernelLogs`, `ProtectControlGroups`, `RestrictSUIDSGID`, `LockPersonality` and `RestrictRealtime`. `ProtectClock` is left out because its device allow-list would block `/dev/kvm`. With `permafrost.gui = true` the VMM keeps root, because crosvm needs the launching user's Wayland socket.
 
 ## The `modules/` Tree
 

@@ -196,11 +196,16 @@ graph TB
 
     INET <-->|"routed traffic"| EXT
 
+    TAP["tap: microvm-pf<br/>owner microvm<br/>tap-up / tap-down"]
+    CHV["cloud-hypervisor<br/>(user microvm, groups microvm + kvm)"]
+    TAP --- CHV
+
     subgraph GUEST["Guest VM"]
-        TAP["tap: microvm-pf"] --> VM["permafrost<br/>192.168.33.10/24<br/>gw .33.1<br/>vsock CID 10"]
+        VM["permafrost<br/>192.168.33.10/24<br/>gw .33.1<br/>vsock CID 10"]
     end
 
     BRIDGE --- TAP
+    CHV --> VM
 
     DNS["10.0.7.15, 10.0.7.16<br/>(internal resolvers, no public fallback —<br/>see guest/identity.nix)"]
     VM -.->|resolv| DNS
@@ -211,7 +216,8 @@ graph TB
     style INET fill:#06d6a0,color:#000,stroke-width:3px
 ```
 
-The host's bridge network (`modules/host/bridge.nix`) matches `matchConfig.Name =
+The runner attaches its tap to `microbr` itself with `ip link set <tap> master microbr`. On a
+fleet host the bridge network (`modules/host/bridge.nix`) matches `matchConfig.Name =
 "microvm*"` to attach a tap to `microbr`. The `microvm-` prefix is not optional:
 `guest/identity.nix`'s `tapId` option and `guest/base.nix`'s `microvm.interfaces` construct
 the tap as `microvm-${tapId}` for both launch paths, so a tap named anything else would be
@@ -459,15 +465,15 @@ graph TD
         GCFG["guest/configuration.nix<br/>nixosConfigurations.permafrost"]
         SCRIPT["_pkgs/runner.nix<br/>writeShellScriptBin"]
         JIT["JIT bridge + NAT + virtiofsd<br/>+ ssh keys harvested from the agent"]
-        SD_RUN["systemd-run transient unit"]
-        CHV1["cloud-hypervisor"]
+        SD_RUN["systemd-run transient unit<br/>(hardened; virtiofsd as root)"]
+        CHV1["cloud-hypervisor<br/>(setpriv to microvm)"]
     end
 
     subgraph FLEETMODE["Fleet Mode: nixosConfigurations.permafrost-host"]
         FLT["guest/launch-fleet.nix<br/>flake.modules.nixos.launch-fleet"]
         HFLEET["host/fleet.nix<br/>microvm.vms.permafrost"]
         HOST_SVC["microvm-permafrost.service<br/>(persistent, no ssh-key harvest)"]
-        CHV2["cloud-hypervisor"]
+        CHV2["cloud-hypervisor<br/>(User=microvm)"]
     end
 
     LIST --> GCFG

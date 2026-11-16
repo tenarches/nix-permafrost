@@ -23,9 +23,11 @@ its `workspaces` directory. See [Guest accounts](docs/reference.md#guest-account
 * **NixOS** host with KVM enabled.
 * Flakes and `nix-command` enabled.
 * A configured `microbr` bridge for NAT (see [Reference](docs/reference.md)).
+* A `microvm` system user in the `kvm` group. cloud-hypervisor drops to it, and the runner
+  stops with an error when it is missing.
 
 ### Launching an Agent
-Due to the use of high-performance `tap` networking, root privileges are required to configure the host-side interfaces:
+Due to the use of high-performance `tap` networking, root privileges are required to configure the host-side interfaces. The launcher and virtiofsd keep root; cloud-hypervisor runs as the unprivileged `microvm` user:
 
 ```bash
 # Execute remotely:
@@ -84,17 +86,17 @@ Permafrost's security rests on nested isolation layers. Each layer restricts wha
 graph TB
     subgraph L1["Layer 1: Host OS"]
         direction TB
-        L1_DESC["Full system access<br/>Only root can launch VMs"]
+        L1_DESC["Full system access<br/>Only root can launch VMs<br/>Root creates bridge, NAT, tap"]
 
         subgraph L2["Layer 2: systemd Transient Unit"]
-            L2_DESC["RuntimeDirectory scoping<br/>Auto-cleanup on exit<br/>Process containment"]
+            L2_DESC["RuntimeDirectory scoping<br/>Auto-cleanup on exit<br/>NoNewPrivileges, ProtectSystem=full<br/>RestrictSUIDSGID, PrivateTmp"]
 
             subgraph L3A["Layer 3a: virtiofsd"]
-                L3A_DESC["Namespace sandbox<br/>per shared directory<br/>Read-only for /nix/store"]
+                L3A_DESC["Runs as root<br/>Namespace sandbox<br/>per shared directory<br/>Read-only for /nix/store"]
             end
 
             subgraph L3B["Layer 3b: KVM (cloud-hypervisor)"]
-                L3B_DESC["Hardware isolation<br/>Rust-based VMM<br/>Minimal attack surface"]
+                L3B_DESC["Hardware isolation<br/>Rust-based VMM<br/>Runs as microvm user<br/>No capabilities, no_new_privs"]
 
                 subgraph L4["Layer 4: Guest NixOS"]
                     L4_DESC["Unprivileged agent user<br/>Ephemeral disk-backed home<br/>No host filesystem access<br/>except declared virtiofs shares"]
@@ -194,19 +196,20 @@ sequenceDiagram
     Note over R: 1. Detect SUDO_USER,<br/>REAL_HOME, Wayland socket,<br/>harvest ssh keys from the agent
 
     R->>R: 2. JIT Network Setup
-    Note over R: Create microbr bridge<br/>Add NAT/MASQUERADE rules<br/>Attach tap microvm-pf
+    Note over R: Create microbr bridge<br/>Add NAT/MASQUERADE rules<br/>tap-up: tap microvm-pf owned by microvm<br/>Attach it to microbr
 
     R->>SD: 3. exec systemd-run --pty
     activate SD
-    Note over SD: RuntimeDirectory=<br/>microvm-permafrost<br/>(auto-cleanup on exit)
+    Note over SD: RuntimeDirectory=<br/>microvm-permafrost<br/>(auto-cleanup on exit)<br/>Hardening properties
 
     SD->>VFS: 4. Launch virtiofsd backends
     activate VFS
     Note over VFS: One socket per share:<br/>ro-store (read-only Nix store)<br/>+ ssh_keys<br/>+ 8 harness/guest shares
 
     VFS-->>SD: Sockets ready
+    Note over SD: Sockets and runtime dir<br/>to group microvm<br/>launch/ stays root-only
 
-    SD->>CHV: 5. microvm-run
+    SD->>CHV: 5. setpriv to microvm, then microvm-run
     activate CHV
     Note over CHV: microvm.credentialFiles / OEM<br/>string injection exists but is<br/>inert — nothing populates it today
 
@@ -223,7 +226,7 @@ sequenceDiagram
     deactivate CHV
     deactivate VFS
 
-    SD->>SD: 10. RuntimeDirectory cleaned,<br/>ExecStopPost wipes the disk images
+    SD->>SD: 10. RuntimeDirectory cleaned,<br/>ExecStopPost wipes the disk images<br/>and tap-down deletes the tap
     deactivate SD
     deactivate R
 ```
