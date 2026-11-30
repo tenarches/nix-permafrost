@@ -253,6 +253,12 @@ let
         maxTokens
         samplingParams
         ;
+      # Every entry takes images (see the list above). Without this key pi
+      # assumes text only and does not attach images.
+      input = [
+        "text"
+        "image"
+      ];
       cost = {
         input = 0;
         output = 0;
