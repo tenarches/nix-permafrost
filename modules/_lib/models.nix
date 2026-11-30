@@ -65,12 +65,82 @@ let
   # so a long history shrinks it rather than overflowing the window.
   maxTokens = 131072;
 
-  # No sampler here. Each model's sampling defaults are set by its radiance
-  # profile in nix-radiance (`sampler` in nix/_profiles/*.nix), and a request
-  # that names no sampler field gets them. The list now holds non-Qwen models
-  # (Gemma: top_k 64; Inkling: temperature 1.0, top_p 1.0, top_k 0; Super:
-  # temperature 0.8), so one shared Qwen sampler would be wrong for them, and
-  # a copy per model here would drift from the profiles.
+  # Sampling is client configuration: every model names its own, from its
+  # model card, and does not rely on the defaults the endpoint was launched
+  # with. The server validates all six keys (an out-of-range value is a 400
+  # naming the parameter). Each set below is one card's recommendation.
+  #
+  # `samplingParams` is the thinking set. `samplingParamsOff` is the card's
+  # non-thinking set, sent when pi's thinking level is `off` (pi's
+  # `samplingParamsByThinkingLevel`). A card that names one set for all modes
+  # gets no `samplingParamsOff`. Keys a card leaves out take the neutral value
+  # (top_p 1.0, top_k 0, min_p 0.0, presence_penalty 0.0,
+  # repetition_penalty 1.0), so the request still names all six.
+  sampling = {
+    # Qwen/Qwen3.8-27B and Qwen/Qwen3.8-Flash-Next cards, "Thinking Mode" and
+    # "Instruct (or non-thinking) mode".
+    qwen38 = {
+      temperature = 1.0;
+      top_p = 0.95;
+      top_k = 20;
+      min_p = 0.0;
+      presence_penalty = 0.0;
+      repetition_penalty = 1.0;
+    };
+    qwen38Off = {
+      temperature = 0.7;
+      top_p = 0.8;
+      top_k = 20;
+      min_p = 0.0;
+      presence_penalty = 1.5;
+      repetition_penalty = 1.0;
+    };
+    # Qwen/Qwen3.6-35B-A3B card, "Thinking mode for general tasks". The card's
+    # third set, for precise coding tasks, is temperature 0.6 and
+    # presence_penalty 0.0. Its non-thinking set is the same as qwen38Off.
+    qwen36 = {
+      temperature = 1.0;
+      top_p = 0.95;
+      top_k = 20;
+      min_p = 0.0;
+      presence_penalty = 1.5;
+      repetition_penalty = 1.0;
+    };
+    # harness-hub/Qwen3.8-27B-super-adapter card: every evaluation, thinking
+    # on and off, sampled at temperature 0.8 and top_p 1.0. It names no
+    # other key.
+    super = {
+      temperature = 0.8;
+      top_p = 1.0;
+      top_k = 0;
+      min_p = 0.0;
+      presence_penalty = 0.0;
+      repetition_penalty = 1.0;
+    };
+    # thinkingmachines/Inkling-2-Mini: the card gives no sampling advice, and
+    # generation_config.json sets only temperature 1.0. The card also says
+    # the minimum reasoning effort does not fully disable reasoning, so one
+    # set covers every level.
+    inkling = {
+      temperature = 1.0;
+      top_p = 1.0;
+      top_k = 0;
+      min_p = 0.0;
+      presence_penalty = 0.0;
+      repetition_penalty = 1.0;
+    };
+    # google/gemma-4-31B-it card (and the heretic-ara fine-tune's copy of
+    # it): "Use the following standardized sampling configuration across all
+    # use cases".
+    gemma4 = {
+      temperature = 1.0;
+      top_p = 0.95;
+      top_k = 64;
+      min_p = 0.0;
+      presence_penalty = 0.0;
+      repetition_penalty = 1.0;
+    };
+  };
 
   # Every chat model Bifrost serves for agent work, from the llama-swap
   # endpoint on petunia (:7999/v1/models). `id` is the wire name: Bifrost
@@ -81,7 +151,8 @@ let
   #
   # Every entry takes text and image input and calls tools. Video input has no
   # field in either harness's schema. Context windows are the endpoint's
-  # `context_length`. Two fields are optional per entry:
+  # `context_length`. Every entry names its `samplingParams` (above), and
+  # optionally `samplingParamsOff`. Two more fields are optional:
   #   reasoning  false for a model served with thinking off (default true).
   #   maxTokens  the server's --max-tokens-cap when it is below `maxTokens`
   #              above. The server cuts a larger request to its cap, so this
@@ -112,44 +183,58 @@ let
           id = "radiance/Qwen3.8";
           name = "Qwen 3.8 27B IQ4R-L (256k)";
           contextWindow = 262144;
+          samplingParams = sampling.qwen38;
+          samplingParamsOff = sampling.qwen38Off;
         }
         {
           id = "radiance/Qwen3.8-Super";
           name = "Qwen 3.8 27B Super, harness adapter, IQ8R (256k)";
           contextWindow = 262144;
           maxTokens = 32768;
+          samplingParams = sampling.super;
         }
         {
           id = "radiance/Inkling2-Mini";
           name = "Inkling 2 Mini IQ4R (512k)";
           contextWindow = 524288;
           maxTokens = 65536;
+          samplingParams = sampling.inkling;
         }
         {
           id = "radiance/Qwen3.6-35B-A3B";
           name = "Qwen 3.6 35B-A3B IQ8R (256k)";
           contextWindow = 262144;
+          samplingParams = sampling.qwen36;
+          samplingParamsOff = sampling.qwen38Off;
         }
         {
           id = "radiance/Qwen3.8-Flash-Next";
           name = "Qwen 3.8 Flash Next IQR (200k)";
           contextWindow = 200000;
+          samplingParams = sampling.qwen38;
+          samplingParamsOff = sampling.qwen38Off;
         }
         {
           id = "radiance/Qwen3.8-Flash-Next-Uncensored";
+          # An abliteration of Qwen3.8-Flash-Next; its own card is gated, so
+          # this uses the base model's card.
           name = "Qwen 3.8 Flash Next Uncensored IQR (200k)";
           contextWindow = 200000;
+          samplingParams = sampling.qwen38;
+          samplingParamsOff = sampling.qwen38Off;
         }
         {
           id = "radiance/Gemma4-31B";
           name = "Gemma 4 31B heretic A4 (256k)";
           contextWindow = 262144;
+          samplingParams = sampling.gemma4;
         }
         {
           id = "radiance/Gemma4-31B-NoThink";
           name = "Gemma 4 31B heretic A4, thinking off (256k)";
           contextWindow = 262144;
           reasoning = false;
+          samplingParams = sampling.gemma4;
         }
       ];
 
@@ -157,21 +242,27 @@ let
 
   # Cost is zero because the endpoint is ours; pi still wants the key present
   # or it renders the model as unpriced rather than free.
-  piModel = model: {
-    inherit (model)
-      id
-      name
-      contextWindow
-      reasoning
-      maxTokens
-      ;
-    cost = {
-      input = 0;
-      output = 0;
-      cacheRead = 0;
-      cacheWrite = 0;
+  piModel =
+    model:
+    {
+      inherit (model)
+        id
+        name
+        contextWindow
+        reasoning
+        maxTokens
+        samplingParams
+        ;
+      cost = {
+        input = 0;
+        output = 0;
+        cacheRead = 0;
+        cacheWrite = 0;
+      };
+    }
+    // lib.optionalAttrs (model ? samplingParamsOff) {
+      samplingParamsByThinkingLevel.off = model.samplingParamsOff;
     };
-  };
 in
 
 {
