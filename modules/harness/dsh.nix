@@ -153,13 +153,17 @@
           # become a per-request cap, while a model's own `maxTokens` does become
           # the request default. Only the latter stops a reasoning run.
           models = map (model: {
-            inherit (model) id name contextWindow;
-            inherit (models) maxTokens;
+            inherit (model)
+              id
+              name
+              contextWindow
+              maxTokens
+              ;
             input = [
               "text"
               "image"
             ];
-            inherit reasoningEfforts;
+            reasoningEfforts = if model.reasoning then reasoningEfforts else false;
           }) models.models;
         };
       };
