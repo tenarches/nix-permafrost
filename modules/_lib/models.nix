@@ -152,11 +152,15 @@ let
   # Every entry takes text and image input and calls tools. Video input has no
   # field in either harness's schema. Context windows are the endpoint's
   # `context_length`. Every entry names its `samplingParams` (above), and
-  # optionally `samplingParamsOff`. Two more fields are optional:
+  # optionally `samplingParamsOff`. Three more fields are optional:
   #   reasoning  false for a model served with thinking off (default true).
   #   maxTokens  the server's --max-tokens-cap when it is below `maxTokens`
   #              above. The server cuts a larger request to its cap, so this
   #              only tells the harness the real limit.
+  #   efforts    the reasoning efforts the model may run at, for a model
+  #              trained at one effort only. pi marks every other level
+  #              unsupported (thinkingLevelMap null) and clamps a session's
+  #              level up to the nearest one listed.
   #
   # Each pick other than the first unloads `Qwen3.8` on petunia: llama-swap
   # keeps one tp2 model at a time.
@@ -199,6 +203,17 @@ let
           contextWindow = 524288;
           maxTokens = 65536;
           samplingParams = sampling.inkling;
+        }
+        {
+          # harness-hub/Inkling-2-Mini-pi-adapted merged in (nix-radiance window
+          # w27, Gitea #5). Trained and evaluated under pi at reasoning effort high
+          # and temperature 1.0 only; its card says not to run it at effort none.
+          id = "radiance/Inkling2-Mini-Pi";
+          name = "Inkling 2 Mini, pi adapter, IQ4R (512k)";
+          contextWindow = 524288;
+          maxTokens = 65536;
+          samplingParams = sampling.inkling;
+          efforts = [ "high" ];
         }
         {
           id = "radiance/Qwen3.6-35B-A3B";
@@ -268,7 +283,22 @@ let
     }
     // lib.optionalAttrs (model ? samplingParamsOff) {
       samplingParamsByThinkingLevel.off = model.samplingParamsOff;
+    }
+    // lib.optionalAttrs (model ? efforts) {
+      thinkingLevelMap = lib.genAttrs piLevels (
+        level: if builtins.elem level model.efforts then level else null
+      );
     };
+
+  # pi's thinking levels below xhigh. pi treats xhigh and max as unsupported
+  # unless a model maps them, so `efforts` leaves them out.
+  piLevels = [
+    "off"
+    "minimal"
+    "low"
+    "medium"
+    "high"
+  ];
 in
 
 {
