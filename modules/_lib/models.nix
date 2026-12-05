@@ -151,6 +151,9 @@ let
   #              trained at one effort only. pi marks every other level
   #              unsupported (thinkingLevelMap null) and clamps a session's
   #              level up to the nearest one listed.
+  #   effortMap  pi level -> the reasoning_effort word the model's chat
+  #              template takes, for a template with its own words. A level
+  #              it leaves out is unsupported, and pi clamps it up.
   #
   # Each pick other than the first unloads `Qwen3.8` on petunia: llama-swap
   # keeps one tp2 model at a time.
@@ -207,19 +210,21 @@ let
         }
         {
           # nix-radiance window w28 (Gitea #6): StillDeadcode/qwen4-35b-a3b-iq8r-rtn
-          # on radiance 2.5.0. It replaces Qwen3.6-35B-A3B. The card's reasoning
-          # efforts are off, low, high (the default) and xhigh, so pi clamps
-          # minimal up to low and medium up to high.
+          # on radiance 2.5.0. It replaces Qwen3.6-35B-A3B. Its chat template
+          # takes none or minimal (thinking off), low, high (the default) and
+          # xhigh, and radiance refuses any other word ("off" included), so pi
+          # sends none for off and clamps medium up to high.
           id = "radiance/Qwen4-35B-A3B";
           name = "Qwen 4 35B-A3B IQ8R (256k)";
           contextWindow = 262144;
           samplingParams = sampling.qwen38;
           samplingParamsOff = sampling.qwen38Off;
-          efforts = [
-            "off"
-            "low"
-            "high"
-          ];
+          effortMap = {
+            off = "none";
+            minimal = "minimal";
+            low = "low";
+            high = "high";
+          };
         }
         {
           id = "radiance/Qwen3.8-Flash-Next";
@@ -287,6 +292,9 @@ let
       thinkingLevelMap = lib.genAttrs piLevels (
         level: if builtins.elem level model.efforts then level else null
       );
+    }
+    // lib.optionalAttrs (model ? effortMap) {
+      thinkingLevelMap = lib.genAttrs piLevels (level: model.effortMap.${level} or null);
     };
 
   # pi's thinking levels below xhigh. pi treats xhigh and max as unsupported
