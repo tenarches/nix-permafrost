@@ -78,7 +78,8 @@ let
   # repetition_penalty 1.0), so the request still names all six.
   sampling = {
     # Qwen/Qwen3.8-27B and Qwen/Qwen3.8-Flash-Next cards, "Thinking Mode" and
-    # "Instruct (or non-thinking) mode".
+    # "Instruct (or non-thinking) mode". The Qwen/Qwen4-35B-A3B card names the
+    # same two sets.
     qwen38 = {
       temperature = 1.0;
       top_p = 0.95;
@@ -90,17 +91,6 @@ let
     qwen38Off = {
       temperature = 0.7;
       top_p = 0.8;
-      top_k = 20;
-      min_p = 0.0;
-      presence_penalty = 1.5;
-      repetition_penalty = 1.0;
-    };
-    # Qwen/Qwen3.6-35B-A3B card, "Thinking mode for general tasks". The card's
-    # third set, for precise coding tasks, is temperature 0.6 and
-    # presence_penalty 0.0. Its non-thinking set is the same as qwen38Off.
-    qwen36 = {
-      temperature = 1.0;
-      top_p = 0.95;
       top_k = 20;
       min_p = 0.0;
       presence_penalty = 1.5;
@@ -216,11 +206,20 @@ let
           efforts = [ "high" ];
         }
         {
-          id = "radiance/Qwen3.6-35B-A3B";
-          name = "Qwen 3.6 35B-A3B IQ8R (256k)";
+          # nix-radiance window w28 (Gitea #6): StillDeadcode/qwen4-35b-a3b-iq8r-rtn
+          # on radiance 2.5.0. It replaces Qwen3.6-35B-A3B. The card's reasoning
+          # efforts are off, low, high (the default) and xhigh, so pi clamps
+          # minimal up to low and medium up to high.
+          id = "radiance/Qwen4-35B-A3B";
+          name = "Qwen 4 35B-A3B IQ8R (256k)";
           contextWindow = 262144;
-          samplingParams = sampling.qwen36;
+          samplingParams = sampling.qwen38;
           samplingParamsOff = sampling.qwen38Off;
+          efforts = [
+            "off"
+            "low"
+            "high"
+          ];
         }
         {
           id = "radiance/Qwen3.8-Flash-Next";
