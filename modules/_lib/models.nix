@@ -107,18 +107,6 @@ let
       presence_penalty = 0.0;
       repetition_penalty = 1.0;
     };
-    # thinkingmachines/Inkling-2-Mini: the card gives no sampling advice, and
-    # generation_config.json sets only temperature 1.0. The card also says
-    # the minimum reasoning effort does not fully disable reasoning, so one
-    # set covers every level.
-    inkling = {
-      temperature = 1.0;
-      top_p = 1.0;
-      top_k = 0;
-      min_p = 0.0;
-      presence_penalty = 0.0;
-      repetition_penalty = 1.0;
-    };
     # google/gemma-4-31B-it card (and the heretic-ara fine-tune's copy of
     # it): "Use the following standardized sampling configuration across all
     # use cases".
@@ -177,40 +165,9 @@ let
       )
       [
         {
-          id = "radiance/Qwen3.8";
-          name = "Qwen 3.8 27B IQ4R-L (256k)";
-          contextWindow = 262144;
-          samplingParams = sampling.qwen38;
-          samplingParamsOff = sampling.qwen38Off;
-        }
-        {
-          id = "radiance/Qwen3.8-Super";
-          name = "Qwen 3.8 27B Super, harness adapter, IQ8R (256k)";
-          contextWindow = 262144;
-          maxTokens = 32768;
-          samplingParams = sampling.super;
-        }
-        {
-          id = "radiance/Inkling2-Mini";
-          name = "Inkling 2 Mini IQ4R (512k)";
-          contextWindow = 524288;
-          maxTokens = 65536;
-          samplingParams = sampling.inkling;
-        }
-        {
-          # harness-hub/Inkling-2-Mini-pi-adapted merged in (nix-radiance window
-          # w27, Gitea #5). Trained and evaluated under pi at reasoning effort high
-          # and temperature 1.0 only; its card says not to run it at effort none.
-          id = "radiance/Inkling2-Mini-Pi";
-          name = "Inkling 2 Mini, pi adapter, IQ4R (512k)";
-          contextWindow = 524288;
-          maxTokens = 65536;
-          samplingParams = sampling.inkling;
-          efforts = [ "high" ];
-        }
-        {
           # nix-radiance window w28 (Gitea #6): StillDeadcode/qwen4-35b-a3b-iq8r-rtn
-          # on radiance 2.5.0. It replaces Qwen3.6-35B-A3B. Its chat template
+          # on radiance 2.5.0. It replaces Qwen3.6-35B-A3B, and it
+          # is the default (the model llama-swap preloads since 2026-12-05). Its chat template
           # takes none or minimal (thinking off), low, high (the default) and
           # xhigh, and radiance refuses any other word ("off" included), so pi
           # sends none for off and clamps medium up to high.
@@ -225,6 +182,20 @@ let
             low = "low";
             high = "high";
           };
+        }
+        {
+          id = "radiance/Qwen3.8";
+          name = "Qwen 3.8 27B IQ4R-L (256k)";
+          contextWindow = 262144;
+          samplingParams = sampling.qwen38;
+          samplingParamsOff = sampling.qwen38Off;
+        }
+        {
+          id = "radiance/Qwen3.8-Super";
+          name = "Qwen 3.8 27B Super, harness adapter, IQ8R (256k)";
+          contextWindow = 262144;
+          maxTokens = 32768;
+          samplingParams = sampling.super;
         }
         {
           id = "radiance/Qwen3.8-Flash-Next";
