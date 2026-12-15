@@ -275,8 +275,9 @@
       # that decides what a route serves. It is hot-reloaded though, so a
       # rewrite from outside reaches dsh without a restart.
       #
-      # The filter keeps what dsh can actually chat with: llama-swap's own
-      # models (owned_by), text-only output (the Qwen-Image entries are image
+      # The filter keeps what dsh can actually chat with: the radiance models
+      # (owned_by "radiance" from the radiance fleet; "llama-swap" from the
+      # earlier llama-swap front of radiance), text-only output (the Qwen-Image entries are image
       # generators), a known context window, and no `alias` entries, which
       # duplicate a real model under another name.
       #
@@ -329,7 +330,7 @@
             --argjson efforts '${builtins.toJSON reasoningEfforts}' \
             --arg default '${models.defaultModel}' '
               [ .data[]
-                | select(.owned_by == "llama-swap"
+                | select((.owned_by == "radiance" or .owned_by == "llama-swap")
                     and .architecture.output_modalities == ["text"]
                     and .context_length != null
                     and (has("alias") | not))
