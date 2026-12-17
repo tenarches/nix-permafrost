@@ -184,6 +184,23 @@ let
           };
         }
         {
+          # nix-radiance window w32: davetha/Qwen4-35B-A3B-Uncensored-Radiance-IQ8R-DFlash2,
+          # an abliteration of Qwen4-35B-A3B (OpenUncensored/Qwen4-35B-A3B-Uncensored)
+          # served with the same keys. Its card names the base model's two sets, and
+          # its chat template takes the same effort words.
+          id = "radiance/Qwen4-35B-A3B-Uncensored";
+          name = "Qwen 4 35B-A3B Uncensored IQ8R (256k)";
+          contextWindow = 262144;
+          samplingParams = sampling.qwen38;
+          samplingParamsOff = sampling.qwen38Off;
+          effortMap = {
+            off = "none";
+            minimal = "minimal";
+            low = "low";
+            high = "high";
+          };
+        }
+        {
           id = "radiance/Qwen3.8";
           name = "Qwen 3.8 27B IQ4R-L (256k)";
           contextWindow = 262144;
