@@ -201,6 +201,26 @@ let
           };
         }
         {
+          # nix-radiance window w57: Qwen4-35B-A3B with the LoRA
+          # harness-hub/Qwen4-35B-A3B-pi-adapted merged in (a local IQ8R build,
+          # the stock container with the 40 adapted attention weights). The
+          # adapter was trained in pi with thinking on at low / high / xhigh and
+          # temperature 1.0, and it keeps the base model's chat template, so it
+          # takes the base model's sampling sets and effort map. Its card needs
+          # the openai-completions API, which providers.bifrost sets.
+          id = "radiance/Qwen4-35B-A3B-Pi";
+          name = "Qwen 4 35B-A3B Pi IQ8R (256k)";
+          contextWindow = 262144;
+          samplingParams = sampling.qwen38;
+          samplingParamsOff = sampling.qwen38Off;
+          effortMap = {
+            off = "none";
+            minimal = "minimal";
+            low = "low";
+            high = "high";
+          };
+        }
+        {
           id = "radiance/Qwen3.8";
           name = "Qwen 3.8 27B IQ4R-L (256k)";
           contextWindow = 262144;

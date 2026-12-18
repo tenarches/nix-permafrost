@@ -241,12 +241,13 @@ other `Host` gets `403 forbidden`. With no tailnet only loopback is trusted.
 
 The catalogue lives in **`modules/_lib/models.nix`**, on the host, and is shared with `pi` —
 both harnesses read the one source and render it into two config files inside the same
-`permafrost` guest. Eight models are declared, under the `radiance/` namespace Bifrost gives the
+`permafrost` guest. Nine models are declared, under the `radiance/` namespace Bifrost gives the
 petunia backend:
 
 ```
 radiance/Qwen4-35B-A3B                   <- the default (first entry)
 radiance/Qwen4-35B-A3B-Uncensored
+radiance/Qwen4-35B-A3B-Pi                (pi harness adapter)
 radiance/Qwen3.8
 radiance/Qwen3.8-Super                   (harness adapter)
 radiance/Qwen3.8-Flash-Next              (200k context)
