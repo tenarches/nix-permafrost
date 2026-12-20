@@ -221,6 +221,24 @@ let
           };
         }
         {
+          # nix-radiance window w58: the same pi adapter merged into the
+          # abliterated OpenUncensored/Qwen4-35B-A3B-Uncensored (a local IQ8R
+          # build). The adapter was trained on the stock model, and nobody
+          # evaluated this pair. It takes the base model's sampling sets and
+          # effort map, as the Pi entry does.
+          id = "radiance/Qwen4-35B-A3B-Uncensored-Pi";
+          name = "Qwen 4 35B-A3B Uncensored Pi IQ8R (256k)";
+          contextWindow = 262144;
+          samplingParams = sampling.qwen38;
+          samplingParamsOff = sampling.qwen38Off;
+          effortMap = {
+            off = "none";
+            minimal = "minimal";
+            low = "low";
+            high = "high";
+          };
+        }
+        {
           id = "radiance/Qwen3.8";
           name = "Qwen 3.8 27B IQ4R-L (256k)";
           contextWindow = 262144;
